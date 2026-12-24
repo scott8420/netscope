@@ -1,8 +1,19 @@
 #!/usr/bin/env bash
 # Install NetScope. Default ~/.local (no sudo); --system = /usr/local;
 # --prefix DIR; --build rebuilds first. sudo only if the prefix isn't writable.
+#   ./install.sh --release   build an optimised copy in build-release/, install that
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
+
+# --release (see above) may go anywhere on the line: note it, drop it from the
+# options the rest of this script reads.
+RELEASE=0
+BUILD_TREE=build
+rel_args=()
+for a in "$@"; do
+    if [ "$a" = --release ]; then RELEASE=1; BUILD_TREE=build-release; else rel_args+=("$a"); fi
+done
+set -- ${rel_args[@]+"${rel_args[@]}"}
 
 APP=netscope
 ID=io.github.scott8420.NetScope
@@ -13,15 +24,21 @@ while [[ $# -gt 0 ]]; do
         --system) PREFIX=/usr/local ;;
         --prefix) shift; PREFIX="${1:?--prefix needs a directory}" ;;
         --build)  BUILD=1 ;;
-        -h|--help) sed -n '2,3p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,4p' "$0"; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit 2 ;;
     esac
     shift
 done
 
-[[ $BUILD -eq 1 ]] && ./build.sh
-if [[ ! -x build/$APP ]]; then
-    echo "build/$APP not found: run ./build.sh or pass --build" >&2
+if [ "$RELEASE" = 1 ]; then
+    [ "${SKIP_DEPS:-0}" = 1 ] || ./build.sh --deps
+    cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release
+    cmake --build build-release --target netscope netscoped -j"$(nproc)"
+else
+    [[ $BUILD -eq 1 ]] && ./build.sh
+fi
+if [[ ! -x $BUILD_TREE/$APP ]]; then
+    echo "$BUILD_TREE/$APP not found: run ./build.sh or pass --build" >&2
     exit 1
 fi
 
@@ -48,8 +65,8 @@ put() {  # mode source dest
     "${SUDO[@]}" install -D -m "$1" "$2" "$3"
     echo "$3" >> "$tmp"
 }
-put 755 "build/$APP"                                                "$BIN/$APP"
-put 755 "build/netscoped"                                           "$BIN/netscoped"
+put 755 "$BUILD_TREE/$APP"                                                "$BIN/$APP"
+put 755 "$BUILD_TREE/netscoped"                                           "$BIN/netscoped"
 put 644 "$(fill "$ID.desktop")"                                     "$APPS/$ID.desktop"
 # Milestone 8: the tile starts the app (D-Bus activation, app.mount) and the
 # daemon (D-Bus activation hands over to the systemd user unit).
